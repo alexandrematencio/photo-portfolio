@@ -156,11 +156,6 @@ export function seriesFacts(photos: Photo[]): string {
  * `seriesOrder` (CLAUDE.md §11.12) — un album absent de la liste passe après
  * les autres, une entrée périmée est ignorée.
  *
- * ⚠️ Repli transitoire : une série SANS `destination` (aucune migration
- * encore passée) reste un album si elle figure dans `workRefs`, comme avant.
- * Ça rend l'ordre « déployer le site / lancer la migration » indifférent. À
- * retirer une fois `npm run migrate-series-destination -- --yes` appliqué.
- *
  * ⚠️ Partage fait à la LECTURE : la série ne change pas d'adresse, sa page
  * `/series/[slug]` reste en ligne (déjà indexée, sitemap inchangé). Les deux
  * pages appellent cette fonction, et elle seule.
@@ -170,12 +165,7 @@ export function splitSeriesAndWork(
   seriesOrderRefs: string[] | null,
   workRefs: string[] | null
 ): { series: PreparedSeries[]; work: PreparedSeries[] } {
-  const listed = new Set(workRefs ?? []);
-  const inWork = new Set(
-    raw
-      .filter((s) => (s.destination ? s.destination === 'work' : listed.has(s._id)))
-      .map((s) => s._id)
-  );
+  const inWork = new Set(raw.filter((s) => s.destination === 'work').map((s) => s._id));
   const all = prepareSeries(raw, seriesOrderRefs);
   return {
     series: all.filter((s) => !inWork.has(s._id)),

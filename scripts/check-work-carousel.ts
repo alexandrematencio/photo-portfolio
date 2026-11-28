@@ -165,7 +165,7 @@ ok('cellTransform stable', cellTransform(45, 500) ===
   ok('9 : entrée périmée ignorée', ids(d.work) === 'w1');
 
   const e = splitSeriesAndWork([ser('s1'), ser('w1')], null, ['w1']);
-  ok('9 : sans destination (avant migration), la liste fait foi', ids(e.work) === 'w1' && ids(e.series) === 's1');
+  ok('9 : sans destination = série, même listée dans collections', ids(e.series) === 's1,w1' && e.work.length === 0, ids(e.series));
 
   const f = splitSeriesAndWork([ser('s1'), ser('w1', 'series')], null, ['w1']);
   ok('9 : destination explicite series gagne sur la liste', ids(f.series) === 's1,w1' && f.work.length === 0, ids(f.series));
