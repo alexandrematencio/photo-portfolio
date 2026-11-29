@@ -14,6 +14,8 @@ const VALUE_MAX = 60;
 const DETAIL_MAX = 400;
 const EVENTS_MAX = 30;
 const CHECKS_MAX = 200;
+/** Un intervalle annoncé plus long qu'une heure rendrait le relevé « jamais périmé » : on le plafonne. */
+const INTERVAL_MAX = 3600;
 /** Au-delà, une date du relevé dans le futur n'est plus un simple décalage d'horloge. */
 const FUTURE_TOLERANCE_MS = 10 * 60 * 1000;
 const HREF_HOST = /^(?:[a-z0-9-]+\.)*amatencio\.com$/;
@@ -106,7 +108,8 @@ export function parseOpsStatus(raw: unknown): ParseResult {
     return { kind: 'invalid', reason: 'date du relevé illisible' };
   }
   const generatedAt = raw.generatedAt;
-  const interval = typeof raw.intervalSec === 'number' && raw.intervalSec > 0 ? raw.intervalSec : DEFAULT_INTERVAL;
+  const interval =
+    typeof raw.intervalSec === 'number' && raw.intervalSec > 0 ? Math.min(raw.intervalSec, INTERVAL_MAX) : DEFAULT_INTERVAL;
   const collector = isObj(raw.collector) ? raw.collector : {};
   const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : 0);
   const status: OpsStatus = {

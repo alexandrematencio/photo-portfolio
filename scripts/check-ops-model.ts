@@ -247,3 +247,8 @@ test('dates normalisées en ISO UTC', () => {
   const r = parseOpsStatusOk(doc({ checks: [check({ _key: 'd', since: 'Jan 1 2026 10:00 +0200' })] }));
   assert.equal(r.checks[0].since, '2026-01-01T08:00:00.000Z');
 });
+
+test('intervalSec borné : un document ne peut pas rendre le relevé « jamais périmé »', () => {
+  const s = parseOpsStatusOk(doc({ intervalSec: 1e9, generatedAt: iso(-3 * 3600) }));
+  assert.equal(isStale(s, NOW), true);
+});
