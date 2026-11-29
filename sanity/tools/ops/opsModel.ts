@@ -13,6 +13,10 @@ const STATES: readonly CheckState[] = ['ok', 'warn', 'crit', 'unknown'];
 const VALUE_MAX = 60;
 const DETAIL_MAX = 400;
 const EVENTS_MAX = 30;
+const CHECKS_MAX = 200;
+/** Au-delà, une date du relevé dans le futur n'est plus un simple décalage d'horloge. */
+const FUTURE_TOLERANCE_MS = 10 * 60 * 1000;
+const HREF_HOST = /^(?:[a-z0-9-]+\.)*amatencio\.com$/;
 const DEFAULT_INTERVAL = 300;
 const STALE_FACTOR = 3;
 const KEY = /^[a-z0-9-]+$/;
@@ -30,18 +34,22 @@ function stateOf(x: unknown): CheckState {
   return typeof x === 'string' && (STATES as readonly string[]).includes(x) ? (x as CheckState) : 'unknown';
 }
 
-/** Un lien n'est gardé que s'il est en https:// et lisible comme URL. */
+/** Un lien n'est gardé que s'il est en https://, sans identifiants, sur amatencio.com ou l'un de ses sous-domaines. */
 export function safeHttpsHref(s: unknown): string | undefined {
   if (typeof s !== 'string' || !s.startsWith('https://')) return undefined;
   try {
-    return new URL(s).protocol === 'https:' ? s : undefined;
+    const u = new URL(s);
+    const ok = u.protocol === 'https:' && !u.username && !u.password && HREF_HOST.test(u.hostname);
+    return ok ? s : undefined;
   } catch {
     return undefined;
   }
 }
 
 function isoOr(x: unknown, fallback: string): string {
-  return typeof x === 'string' && !Number.isNaN(Date.parse(x)) ? x : fallback;
+  if (typeof x !== 'string') return fallback;
+  const t = Date.parse(x);
+  return Number.isNaN(t) ? fallback : new Date(t).toISOString();
 }
 
 function parseCheck(raw: unknown, i: number, generatedAt: string): OpsCheck | null {
@@ -109,6 +117,7 @@ export function parseOpsStatus(raw: unknown): ParseResult {
     intervalSec: interval,
     groups: list(raw.groups).map(parseGroup).filter((g): g is OpsGroup => g !== null),
     checks: list(raw.checks)
+      .slice(0, CHECKS_MAX)
       .map((c, i) => parseCheck(c, i, generatedAt))
       .filter((c): c is OpsCheck => c !== null),
     events: list(raw.events)
@@ -120,9 +129,10 @@ export function parseOpsStatus(raw: unknown): ParseResult {
   return { kind: 'ok', status };
 }
 
-/** Périmé : plus de 3 intervalles depuis le relevé. Une date future (horloge en avance) n'est pas périmée. */
+/** Périmé : plus de 3 intervalles depuis le relevé, ou une date plus de 10 min dans le futur (horloge fausse ou document forgé). */
 export function isStale(status: OpsStatus, now: number): boolean {
-  return now - Date.parse(status.generatedAt) > STALE_FACTOR * status.intervalSec * 1000;
+  const age = now - Date.parse(status.generatedAt);
+  return age > STALE_FACTOR * status.intervalSec * 1000 || age < -FUTURE_TOLERANCE_MS;
 }
 
 export function formatAgoFr(iso: string, now: number): string {
@@ -219,7 +229,7 @@ export function bannerFor(i: {
     return {
       tone: 'critical',
       state: 'crit',
-      text: `Relevé illisible : ${error}. Vérifie ta connexion au Studio, et que le dataset ops existe et t'est ouvert.`,
+      text: `Relevé illisible : ${error}. Vérifie ta connexion au Studio et tes droits de lecture sur le contenu.`,
       stale: false,
     };
   }

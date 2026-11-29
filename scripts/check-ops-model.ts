@@ -136,8 +136,14 @@ test('matrixFor : colonnes dans l\'ordre d\'apparition, cellule manquante = null
 });
 
 test('safeHttpsHref', () => {
-  assert.equal(safeHttpsHref('https://site-a.example/'), 'https://site-a.example/');
-  assert.equal(safeHttpsHref('http://site-a.example/'), undefined);
+  assert.equal(safeHttpsHref('https://amatencio.com/'), 'https://amatencio.com/');
+  assert.equal(safeHttpsHref('https://blog.amatencio.com/x'), 'https://blog.amatencio.com/x');
+  assert.equal(safeHttpsHref('http://blog.amatencio.com/'), undefined);
+  assert.equal(safeHttpsHref('https://studio.amatencio.com.evil.example/'), undefined);
+  assert.equal(safeHttpsHref('https://evil.example/'), undefined);
+  assert.equal(safeHttpsHref('https://amatencio.com@evil.example/'), undefined);
+  assert.equal(safeHttpsHref('https://user:pw@amatencio.com/'), undefined);
+  assert.equal(safeHttpsHref('https://notamatencio.com/'), undefined);
   assert.equal(safeHttpsHref('javascript:alert(1)'), undefined);
   assert.equal(safeHttpsHref(42), undefined);
 });
@@ -170,7 +176,7 @@ test('bandeau : lecture en cours, erreur, absent, invalide', () => {
   });
   const err = bannerFor({ ...base, error: 'boom', result: null });
   assert.equal(err.tone, 'critical');
-  assert.equal(err.text, "Relevé illisible : boom. Vérifie ta connexion au Studio, et que le dataset ops existe et t'est ouvert.");
+  assert.equal(err.text, "Relevé illisible : boom. Vérifie ta connexion au Studio et tes droits de lecture sur le contenu.");
   const miss = bannerFor({ ...base, result: { kind: 'missing' } });
   assert.equal(miss.tone, 'caution');
   assert.equal(miss.text, "Aucun relevé reçu : le collecteur du serveur n'a encore rien publié.");
@@ -221,4 +227,23 @@ test('formatDurationFr et formatNextFr', () => {
   assert.equal(formatNextFr(300, 180 * 1000), 'prochain dans ~2 min');
   assert.equal(formatNextFr(300, 290 * 1000), 'prochain dans < 1 min');
   assert.equal(formatNextFr(300, 400 * 1000), 'prochain relevé attendu');
+});
+
+test('plafond : au plus 200 relevés gardés', () => {
+  const many = Array.from({ length: 500 }, (_, i) => check({ _key: `c-${i}` }));
+  const r = parseOpsStatus(doc({ checks: many }));
+  assert.equal(r.kind, 'ok');
+  if (r.kind === 'ok') assert.equal(r.status.checks.length, 200);
+});
+
+test('isStale : une date trop loin dans le futur est suspecte, donc périmée', () => {
+  const near = parseOpsStatusOk(doc({ generatedAt: iso(9 * 60) }));
+  assert.equal(isStale(near, NOW), false);
+  const far = parseOpsStatusOk(doc({ generatedAt: iso(11 * 60) }));
+  assert.equal(isStale(far, NOW), true);
+});
+
+test('dates normalisées en ISO UTC', () => {
+  const r = parseOpsStatusOk(doc({ checks: [check({ _key: 'd', since: 'Jan 1 2026 10:00 +0200' })] }));
+  assert.equal(r.checks[0].since, '2026-01-01T08:00:00.000Z');
 });
