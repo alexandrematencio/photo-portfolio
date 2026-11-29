@@ -6,7 +6,7 @@ import { useConceptMapCheck } from '@/sanity/components/ConceptMapStatus';
 
 // Mêmes filtres que DASHBOARD_QUERY de Catalogue.tsx, en count() : les nombres doivent concorder.
 const COUNTS_QUERY = /* groq */ `{
-  "drafts": count(*[_id in path('drafts.**')]),
+  "drafts": count(*[_id in path('drafts.**') && _type != "opsStatus"]),
   "withoutStyles": count(*[_type == "photo" && (!defined(styles) || count(styles) == 0)]),
   "withoutGear": count(*[_type == "photo" && (!defined(camera) || !defined(lens))]),
   "withoutCaption": count(*[_type == "photo" && !defined(caption)]),

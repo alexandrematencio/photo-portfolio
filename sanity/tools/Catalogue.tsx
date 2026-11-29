@@ -57,7 +57,7 @@ const DASHBOARD_QUERY = /* groq */ `
     _id, title,
     "photoCount": count(*[_type == "photo" && references(^._id)])
   } [photoCount == 0],
-  "drafts": *[_id in path('drafts.**')] | order(_updatedAt desc) [0...20] {
+  "drafts": *[_id in path('drafts.**') && _type != "opsStatus"] | order(_updatedAt desc) [0...20] {
     _id, _type, _updatedAt, title
   },
   "totals": {

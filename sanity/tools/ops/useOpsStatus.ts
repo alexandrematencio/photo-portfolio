@@ -3,7 +3,8 @@ import { useClient } from 'sanity';
 import { parseOpsStatus } from './opsModel';
 import type { ParseResult } from './types';
 
-export const OPS_DATASET = 'ops';
+// Repli §8 (2026-11-29) : le plan Sanity n'offre pas de dataset privé, le brouillon vit donc dans « production ».
+export const OPS_DATASET = 'production';
 export const OPS_DOC_ID = 'drafts.ops-status';
 const REFRESH_MS = 60_000;
 
