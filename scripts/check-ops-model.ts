@@ -259,15 +259,25 @@ test('plafond : au plus 20 groupes gardés', () => {
   assert.equal(s.groups.length, 20);
 });
 
-test('intervalSec : plancher à 60 s, un document ne peut pas rendre le relevé « muet » en permanence', () => {
+test('intervalSec : plancher à 300 s (cadence réelle), un document ne peut pas rendre le relevé « muet » par intermittence', () => {
   const s = parseOpsStatusOk(doc({ intervalSec: 0.001, generatedAt: iso(-10 * 60) }));
-  assert.equal(s.intervalSec, 60);
-  assert.equal(isStale(parseOpsStatusOk(doc({ intervalSec: 0.001, generatedAt: iso(-60) })), NOW), false);
+  assert.equal(s.intervalSec, 300);
+  assert.equal(parseOpsStatusOk(doc({ intervalSec: 60 })).intervalSec, 300);
+  // un relevé de 4 min, avec un intervalle forgé à 60 s, ne doit pas être périmé (la cadence réelle est de 5 min)
+  assert.equal(isStale(parseOpsStatusOk(doc({ intervalSec: 60, generatedAt: iso(-4 * 60) })), NOW), false);
 });
 
 test('caractères bidirectionnels et de largeur nulle retirés du texte affiché', () => {
   const s = parseOpsStatusOk(doc({ checks: [check({ _key: 'bidi', target: 'Ser‮veur​', label: 'a⁦b﻿c', value: 'x‎y' })] }));
   assert.equal(s.checks[0].target, 'Serveur');
   assert.equal(s.checks[0].label, 'abc');
+  assert.equal(s.checks[0].value, 'xy');
+});
+
+test('caractères invisibles : séparateurs de ligne, contrôles C1, remplisseurs, sélecteurs, « tags » retirés', () => {
+  const junk = '\u061c\u2028\u2029\u0085\u009f\u00ad\u180e\u206a\u115f\u1160\u3164\uffa0\ufe0f\ufff9\u{e0041}';
+  const s = parseOpsStatusOk(doc({ checks: [check({ _key: 'inv', target: `Ser${junk}veur`, label: `a${junk}b`, value: `x${junk}y` })] }));
+  assert.equal(s.checks[0].target, 'Serveur');
+  assert.equal(s.checks[0].label, 'ab');
   assert.equal(s.checks[0].value, 'xy');
 });
