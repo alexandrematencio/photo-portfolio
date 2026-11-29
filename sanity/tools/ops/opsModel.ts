@@ -1,0 +1,178 @@
+// Fonctions pures du tableau de bord : aucun import React ni Sanity.
+// Le document vient d'un autre système : on ne lui fait jamais confiance (P4).
+import type { CheckState, OpsCheck, OpsEvent, OpsGroup, OpsStatus, ParseResult } from './types';
+
+export const STATE_TEXT: Record<CheckState, string> = {
+  ok: 'en ordre',
+  warn: 'à surveiller',
+  crit: 'incident',
+  unknown: 'illisible',
+};
+
+const STATES: readonly CheckState[] = ['ok', 'warn', 'crit', 'unknown'];
+const VALUE_MAX = 60;
+const DETAIL_MAX = 400;
+const EVENTS_MAX = 30;
+const DEFAULT_INTERVAL = 300;
+const STALE_FACTOR = 3;
+const KEY = /^[a-z0-9-]+$/;
+const CONTROL = /[\u0000-\u001f\u007f]/g;
+
+const isObj = (x: unknown): x is Record<string, unknown> =>
+  typeof x === 'object' && x !== null && !Array.isArray(x);
+
+function text(x: unknown, max: number, fallback = ''): string {
+  if (typeof x !== 'string') return fallback;
+  return x.replace(CONTROL, '').slice(0, max);
+}
+
+function stateOf(x: unknown): CheckState {
+  return typeof x === 'string' && (STATES as readonly string[]).includes(x) ? (x as CheckState) : 'unknown';
+}
+
+/** Un lien n'est gardé que s'il est en https:// et lisible comme URL. */
+export function safeHttpsHref(s: unknown): string | undefined {
+  if (typeof s !== 'string' || !s.startsWith('https://')) return undefined;
+  try {
+    return new URL(s).protocol === 'https:' ? s : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isoOr(x: unknown, fallback: string): string {
+  return typeof x === 'string' && !Number.isNaN(Date.parse(x)) ? x : fallback;
+}
+
+function parseCheck(raw: unknown, i: number, generatedAt: string): OpsCheck | null {
+  if (!isObj(raw)) return null;
+  const href = safeHttpsHref(raw.href);
+  const detail = text(raw.detail, DETAIL_MAX);
+  return {
+    _key: text(raw._key, 80, `check-${i}`) || `check-${i}`,
+    group: text(raw.group, 40),
+    target: text(raw.target, VALUE_MAX, '—') || '—',
+    label: text(raw.label, VALUE_MAX, '—') || '—',
+    state: stateOf(raw.state),
+    value: text(raw.value, VALUE_MAX),
+    ...(detail ? { detail } : {}),
+    since: isoOr(raw.since, generatedAt),
+    ...(href ? { href } : {}),
+  };
+}
+
+function parseEvent(raw: unknown, i: number, generatedAt: string): OpsEvent | null {
+  if (!isObj(raw)) return null;
+  return {
+    _key: text(raw._key, 120, `event-${i}`) || `event-${i}`,
+    at: isoOr(raw.at, generatedAt),
+    checkKey: text(raw.checkKey, 80),
+    target: text(raw.target, VALUE_MAX, '—') || '—',
+    label: text(raw.label, VALUE_MAX, '—') || '—',
+    from: stateOf(raw.from),
+    to: stateOf(raw.to),
+    value: text(raw.value, VALUE_MAX),
+  };
+}
+
+function parseGroup(raw: unknown): OpsGroup | null {
+  if (!isObj(raw)) return null;
+  const key = typeof raw.key === 'string' && KEY.test(raw.key) ? raw.key : null;
+  if (!key) return null;
+  return {
+    _key: key,
+    key,
+    title: text(raw.title, VALUE_MAX, key) || key,
+    layout: raw.layout === 'matrix' ? 'matrix' : 'list',
+  };
+}
+
+const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
+
+/** Valide la forme sans se fier au contenu : jamais d'exception, seulement un résultat typé. */
+export function parseOpsStatus(raw: unknown): ParseResult {
+  if (raw === null || raw === undefined) return { kind: 'missing' };
+  if (!isObj(raw)) return { kind: 'invalid', reason: 'document illisible' };
+  if (raw.schemaVersion !== 1) return { kind: 'invalid', reason: `schemaVersion ${String(raw.schemaVersion)}` };
+  if (typeof raw.generatedAt !== 'string' || Number.isNaN(Date.parse(raw.generatedAt))) {
+    return { kind: 'invalid', reason: 'date du relevé illisible' };
+  }
+  const generatedAt = raw.generatedAt;
+  const interval = typeof raw.intervalSec === 'number' && raw.intervalSec > 0 ? raw.intervalSec : DEFAULT_INTERVAL;
+  const collector = isObj(raw.collector) ? raw.collector : {};
+  const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : 0);
+  const status: OpsStatus = {
+    _id: 'drafts.ops-status',
+    _type: 'opsStatus',
+    schemaVersion: 1,
+    generatedAt,
+    intervalSec: interval,
+    groups: list(raw.groups).map(parseGroup).filter((g): g is OpsGroup => g !== null),
+    checks: list(raw.checks)
+      .map((c, i) => parseCheck(c, i, generatedAt))
+      .filter((c): c is OpsCheck => c !== null),
+    events: list(raw.events)
+      .slice(0, EVENTS_MAX)
+      .map((e, i) => parseEvent(e, i, generatedAt))
+      .filter((e): e is OpsEvent => e !== null),
+    collector: { durationMs: num(collector.durationMs), errors: num(collector.errors) },
+  };
+  return { kind: 'ok', status };
+}
+
+/** Périmé : plus de 3 intervalles depuis le relevé. Une date future (horloge en avance) n'est pas périmée. */
+export function isStale(status: OpsStatus, now: number): boolean {
+  return now - Date.parse(status.generatedAt) > STALE_FACTOR * status.intervalSec * 1000;
+}
+
+export function formatAgoFr(iso: string, now: number): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return '—';
+  const s = Math.floor((now - t) / 1000);
+  if (s < 60) return "à l'instant";
+  if (s < 3600) return `il y a ${Math.floor(s / 60)} min`;
+  if (s < 86400) return `il y a ${Math.floor(s / 3600)} h`;
+  return `il y a ${Math.floor(s / 86400)} j`;
+}
+
+const SEVERITY: Record<CheckState, number> = { crit: 3, warn: 2, unknown: 1, ok: 0 };
+
+export function verdict(checks: OpsCheck[]): { worst: CheckState; counts: Record<CheckState, number> } {
+  const counts: Record<CheckState, number> = { ok: 0, warn: 0, crit: 0, unknown: 0 };
+  let worst: CheckState = 'ok';
+  for (const c of checks) {
+    counts[c.state] += 1;
+    if (SEVERITY[c.state] > SEVERITY[worst]) worst = c.state;
+  }
+  return { worst, counts };
+}
+
+/** Tout ce qui n'est pas « ok » : crit, warn, unknown ; à état égal, le plus ancien d'abord. */
+export function incidents(checks: OpsCheck[]): OpsCheck[] {
+  return checks
+    .filter((c) => c.state !== 'ok')
+    .sort((a, b) => SEVERITY[b.state] - SEVERITY[a.state] || Date.parse(a.since) - Date.parse(b.since));
+}
+
+export function matrixFor(
+  group: string,
+  checks: OpsCheck[],
+): { columns: string[]; rows: { target: string; href?: string; cells: (OpsCheck | null)[] }[] } {
+  const own = checks.filter((c) => c.group === group);
+  const columns: string[] = [];
+  const targets: string[] = [];
+  for (const c of own) {
+    if (!columns.includes(c.label)) columns.push(c.label);
+    if (!targets.includes(c.target)) targets.push(c.target);
+  }
+  const rows = targets.map((target) => {
+    const mine = own.filter((c) => c.target === target);
+    const href = mine.find((c) => c.href)?.href;
+    return {
+      target,
+      ...(href ? { href } : {}),
+      cells: columns.map((label) => mine.find((c) => c.label === label) ?? null),
+    };
+  });
+  return { columns, rows };
+}
