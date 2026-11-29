@@ -176,3 +176,96 @@ export function matrixFor(
   });
   return { columns, rows };
 }
+
+/** 40 s · 5 min · 1 h 16 min · 1 j 2 h. */
+export function formatDurationFr(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s} s`;
+  const min = Math.floor(s / 60);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return min % 60 ? `${h} h ${min % 60} min` : `${h} h`;
+  const d = Math.floor(h / 24);
+  return h % 24 ? `${d} j ${h % 24} h` : `${d} j`;
+}
+
+/** `ageMs` = âge du relevé. Reste de l'intervalle avant le prochain. */
+export function formatNextFr(intervalSec: number, ageMs: number): string {
+  const left = intervalSec * 1000 - ageMs;
+  if (left <= 0) return 'prochain relevé attendu';
+  if (left < 60_000) return 'prochain dans < 1 min';
+  return `prochain dans ~${Math.round(left / 60_000)} min`;
+}
+
+export type Banner = {
+  tone: 'default' | 'positive' | 'caution' | 'critical';
+  state: CheckState | 'loading';
+  text: string;
+  sub?: string;
+  stale: boolean;
+};
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/** Le verdict affiché en haut de page : phrases du §6.3, dans l'ordre de priorité du tableau. */
+export function bannerFor(i: {
+  loading: boolean;
+  error: string | null;
+  result: ParseResult | null;
+  now: number;
+}): Banner {
+  const { error, result, now } = i;
+  if (error) {
+    return {
+      tone: 'critical',
+      state: 'crit',
+      text: `Relevé illisible : ${error}. Vérifie ta connexion au Studio, et que le dataset ops existe et t'est ouvert.`,
+      stale: false,
+    };
+  }
+  if (!result) {
+    return { tone: 'default', state: 'loading', text: 'Lecture du relevé…', stale: false };
+  }
+  if (result.kind === 'missing') {
+    return {
+      tone: 'caution',
+      state: 'warn',
+      text: "Aucun relevé reçu : le collecteur du serveur n'a encore rien publié.",
+      stale: false,
+    };
+  }
+  if (result.kind === 'invalid') {
+    return {
+      tone: 'caution',
+      state: 'warn',
+      text: `Relevé dans un format inconnu (${result.reason}) : le Studio doit être mis à jour.`,
+      stale: false,
+    };
+  }
+  const { status } = result;
+  const age = now - Date.parse(status.generatedAt);
+  const sub = `Relevé ${formatAgoFr(status.generatedAt, now)} · ${formatNextFr(status.intervalSec, age)}`;
+  if (isStale(status, now)) {
+    const d = new Date(status.generatedAt);
+    const date = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+    const hour = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    return {
+      tone: 'critical',
+      state: 'crit',
+      text: `Serveur muet depuis ${formatDurationFr(age)}. Dernier relevé le ${date} à ${hour}. Le serveur, le collecteur ou l'écriture dans Sanity est en panne : les états ci-dessous sont ceux d'avant.`,
+      sub,
+      stale: true,
+    };
+  }
+  const { counts } = verdict(status.checks);
+  if (counts.crit > 0) {
+    return { tone: 'critical', state: 'crit', text: `${counts.crit} ${plural(counts.crit, 'incident', 'incidents')}`, sub, stale: false };
+  }
+  if (counts.warn > 0) {
+    return { tone: 'caution', state: 'warn', text: `${counts.warn} ${plural(counts.warn, 'point à surveiller', 'points à surveiller')}`, sub, stale: false };
+  }
+  if (counts.unknown > 0) {
+    return { tone: 'caution', state: 'unknown', text: `${counts.unknown} ${plural(counts.unknown, 'indicateur illisible', 'indicateurs illisibles')}`, sub, stale: false };
+  }
+  return { tone: 'positive', state: 'ok', text: `Tout fonctionne : ${counts.ok} indicateurs au vert`, sub, stale: false };
+}

@@ -152,3 +152,73 @@ function parseOpsStatusOk(raw: unknown) {
   if (r.kind !== 'ok') throw new Error('attendu : ok');
   return r.status;
 }
+
+// ── Bandeau de verdict (§6.3) : phrases mot pour mot ───────────────────────────
+import { bannerFor, formatDurationFr, formatNextFr } from '../sanity/tools/ops/opsModel';
+import type { OpsStatus } from '../sanity/tools/ops/types';
+
+const okStatus = (checks: OpsCheck[], generatedAtOffset = -180): OpsStatus => {
+  const r = parseOpsStatus(doc({ generatedAt: iso(generatedAtOffset), checks }));
+  if (r.kind !== 'ok') throw new Error('doc de test invalide');
+  return r.status;
+};
+const base = { loading: false, error: null as string | null, now: NOW };
+
+test('bandeau : lecture en cours, erreur, absent, invalide', () => {
+  assert.deepEqual(bannerFor({ ...base, loading: true, result: null }), {
+    tone: 'default', state: 'loading', text: 'Lecture du relevé…', stale: false,
+  });
+  const err = bannerFor({ ...base, error: 'boom', result: null });
+  assert.equal(err.tone, 'critical');
+  assert.equal(err.text, "Relevé illisible : boom. Vérifie ta connexion au Studio, et que le dataset ops existe et t'est ouvert.");
+  const miss = bannerFor({ ...base, result: { kind: 'missing' } });
+  assert.equal(miss.tone, 'caution');
+  assert.equal(miss.text, "Aucun relevé reçu : le collecteur du serveur n'a encore rien publié.");
+  const inv = bannerFor({ ...base, result: { kind: 'invalid', reason: 'schemaVersion 2' } });
+  assert.equal(inv.tone, 'caution');
+  assert.equal(inv.text, 'Relevé dans un format inconnu (schemaVersion 2) : le Studio doit être mis à jour.');
+});
+
+test('bandeau : tout vert, points à surveiller, incidents, illisibles', () => {
+  const ok = bannerFor({ ...base, result: { kind: 'ok', status: okStatus([check(), check({ _key: 'b' })]) } });
+  assert.equal(ok.tone, 'positive');
+  assert.equal(ok.text, 'Tout fonctionne : 2 indicateurs au vert');
+  const one = bannerFor({ ...base, result: { kind: 'ok', status: okStatus([check({ state: 'warn' })]) } });
+  assert.equal(one.tone, 'caution');
+  assert.equal(one.text, '1 point à surveiller');
+  const warns = bannerFor({ ...base, result: { kind: 'ok', status: okStatus([check({ state: 'warn' }), check({ _key: 'b', state: 'warn' })]) } });
+  assert.equal(warns.text, '2 points à surveiller');
+  const crit = bannerFor({ ...base, result: { kind: 'ok', status: okStatus([check({ state: 'crit' }), check({ _key: 'b', state: 'warn' })]) } });
+  assert.equal(crit.tone, 'critical');
+  assert.equal(crit.text, '1 incident');
+  const crits = bannerFor({ ...base, result: { kind: 'ok', status: okStatus([check({ state: 'crit' }), check({ _key: 'b', state: 'crit' })]) } });
+  assert.equal(crits.text, '2 incidents');
+  const unk = bannerFor({ ...base, result: { kind: 'ok', status: okStatus([check({ state: 'unknown' }), check({ _key: 'b', state: 'unknown' })]) } });
+  assert.equal(unk.tone, 'caution');
+  assert.equal(unk.text, '2 indicateurs illisibles');
+});
+
+test('bandeau : périmé prime sur tout, et marque stale', () => {
+  const status = okStatus([check()], -(3 * 300 + 60) - 3600); // > 3 × 300 s, ~1 h 16
+  const b = bannerFor({ ...base, result: { kind: 'ok', status } });
+  assert.equal(b.tone, 'critical');
+  assert.equal(b.stale, true);
+  assert.match(b.text, /^Serveur muet depuis 1 h 16 min\. Dernier relevé le .+ à .+\. Le serveur, le collecteur ou l'écriture dans Sanity est en panne : les états ci-dessous sont ceux d'avant\.$/);
+});
+
+test('bandeau : ligne 2 (relevé il y a, prochain dans)', () => {
+  const b = bannerFor({ ...base, result: { kind: 'ok', status: okStatus([check()], -180) } });
+  assert.equal(b.sub, 'Relevé il y a 3 min · prochain dans ~2 min');
+  assert.equal(b.stale, false);
+});
+
+test('formatDurationFr et formatNextFr', () => {
+  assert.equal(formatDurationFr(40_000), '40 s');
+  assert.equal(formatDurationFr(5 * 60_000), '5 min');
+  assert.equal(formatDurationFr(3600_000), '1 h');
+  assert.equal(formatDurationFr((3600 + 16 * 60) * 1000), '1 h 16 min');
+  assert.equal(formatDurationFr((26 * 3600) * 1000), '1 j 2 h');
+  assert.equal(formatNextFr(300, 180 * 1000), 'prochain dans ~2 min');
+  assert.equal(formatNextFr(300, 290 * 1000), 'prochain dans < 1 min');
+  assert.equal(formatNextFr(300, 400 * 1000), 'prochain relevé attendu');
+});
