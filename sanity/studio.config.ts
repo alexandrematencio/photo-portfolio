@@ -5,7 +5,7 @@ import { visionTool } from '@sanity/vision';
 import { colorInput } from '@sanity/color-input';
 import { schemaTypes } from '@/sanity/schemas';
 import { buildStructure, journalMapViews } from '@/sanity/structure';
-import { dashboardTool } from '@/sanity/tools';
+import { catalogueTool, dashboardTool } from '@/sanity/tools';
 import { StudioLayout } from '@/sanity/components/StudioLayout';
 import { FormInputWithSummary } from '@/sanity/components/DocumentValidationSummary';
 import { studioMessagesFr } from '@/sanity/lib/studioMessagesFr';
@@ -243,7 +243,7 @@ export const studioConfig = defineConfig({
     colorInput(),
   ],
   // Dashboard registered first → becomes the default landing route in /studio.
-  tools: (prev) => [dashboardTool, ...prev],
+  tools: (prev) => [dashboardTool, catalogueTool, ...prev],
   // Habillage des en-têtes de colonnes de Structure (bande, filet, chevron,
   // clavier) — une feuille de style posée une fois, sur le DOM natif.
   studio: { components: { layout: StudioLayout } },

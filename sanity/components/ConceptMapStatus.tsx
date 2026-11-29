@@ -18,7 +18,21 @@ import { STATUS_LABEL } from '@/lib/journal/mapAnchors';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
-export function ConceptMapStatus({ map: given }: { map?: JournalMapDoc | null }) {
+type MapCheck = ReturnType<typeof checkConceptMap>;
+
+/**
+ * Lecture de la carte et des articles publiés, et son contrôle.
+ * `given` : la carte à juger (version affichée du document) ; absent, on lit la carte publiée.
+ */
+export function useConceptMapCheck(given?: JournalMapDoc | null): {
+  map: JournalMapDoc | null | undefined;
+  posts: MapPosts | null;
+  result: MapCheck | null;
+  issues: MapCheck['issues'];
+  translationGaps: MapCheck['translationGaps'];
+  loading: boolean;
+  error: string | null;
+} {
   const client = useClient({ apiVersion: '2026-01-01' });
   const [published, setPublished] = useState<JournalMapDoc | null | undefined>(given === undefined ? undefined : null);
   const [posts, setPosts] = useState<MapPosts | null>(null);
@@ -41,6 +55,19 @@ export function ConceptMapStatus({ map: given }: { map?: JournalMapDoc | null })
 
   const map = given === undefined ? published : given;
   const result = useMemo(() => (map?.nodes?.length && posts ? checkConceptMap(map, posts) : null), [map, posts]);
+  return {
+    map,
+    posts,
+    result,
+    issues: result?.issues ?? [],
+    translationGaps: result?.translationGaps ?? [],
+    loading: map === undefined || !posts,
+    error,
+  };
+}
+
+export function ConceptMapStatus({ map: given }: { map?: JournalMapDoc | null }) {
+  const { map, posts, result, error } = useConceptMapCheck(given);
   const postId = useMemo(() => new Map((posts?.fr ?? []).map((p) => [p.slug, { id: p._id, title: p.title ?? p.slug }])), [posts]);
 
   if (error) return <Text size={1}>Lecture impossible : {error}</Text>;
