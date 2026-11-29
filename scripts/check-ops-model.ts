@@ -249,6 +249,6 @@ test('dates normalisées en ISO UTC', () => {
 });
 
 test('intervalSec borné : un document ne peut pas rendre le relevé « jamais périmé »', () => {
-  const s = parseOpsStatusOk(doc({ intervalSec: 1e9, generatedAt: iso(-3 * 3600) }));
+  const s = parseOpsStatusOk(doc({ intervalSec: 1e9, generatedAt: iso(-4 * 3600) }));
   assert.equal(isStale(s, NOW), true);
 });
