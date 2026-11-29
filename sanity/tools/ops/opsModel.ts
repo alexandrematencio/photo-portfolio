@@ -14,6 +14,9 @@ const VALUE_MAX = 60;
 const DETAIL_MAX = 400;
 const EVENTS_MAX = 30;
 const CHECKS_MAX = 200;
+const GROUPS_MAX = 20;
+/** Un intervalle annoncé plus court qu'une minute rendrait le relevé « muet » en permanence. */
+const INTERVAL_MIN = 60;
 /** Un intervalle annoncé plus long qu'une heure rendrait le relevé « jamais périmé » : on le plafonne. */
 const INTERVAL_MAX = 3600;
 /** Au-delà, une date du relevé dans le futur n'est plus un simple décalage d'horloge. */
@@ -22,7 +25,8 @@ const HREF_HOST = /^(?:[a-z0-9-]+\.)*amatencio\.com$/;
 const DEFAULT_INTERVAL = 300;
 const STALE_FACTOR = 3;
 const KEY = /^[a-z0-9-]+$/;
-const CONTROL = /[\u0000-\u001f\u007f]/g;
+/** Contrôles C0/DEL, plus les marques bidirectionnelles et les caractères de largeur nulle (un texte forgé ne doit pas se déguiser en une autre ligne). */
+const CONTROL = /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
 
 const isObj = (x: unknown): x is Record<string, unknown> =>
   typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -109,7 +113,7 @@ export function parseOpsStatus(raw: unknown): ParseResult {
   }
   const generatedAt = raw.generatedAt;
   const interval =
-    typeof raw.intervalSec === 'number' && raw.intervalSec > 0 ? Math.min(raw.intervalSec, INTERVAL_MAX) : DEFAULT_INTERVAL;
+    typeof raw.intervalSec === 'number' && raw.intervalSec > 0 ? Math.min(Math.max(raw.intervalSec, INTERVAL_MIN), INTERVAL_MAX) : DEFAULT_INTERVAL;
   const collector = isObj(raw.collector) ? raw.collector : {};
   const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : 0);
   const status: OpsStatus = {
@@ -118,7 +122,7 @@ export function parseOpsStatus(raw: unknown): ParseResult {
     schemaVersion: 1,
     generatedAt,
     intervalSec: interval,
-    groups: list(raw.groups).map(parseGroup).filter((g): g is OpsGroup => g !== null),
+    groups: list(raw.groups).slice(0, GROUPS_MAX).map(parseGroup).filter((g): g is OpsGroup => g !== null),
     checks: list(raw.checks)
       .slice(0, CHECKS_MAX)
       .map((c, i) => parseCheck(c, i, generatedAt))

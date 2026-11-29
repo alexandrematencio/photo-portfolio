@@ -252,3 +252,22 @@ test('intervalSec borné : un document ne peut pas rendre le relevé « jamais p
   const s = parseOpsStatusOk(doc({ intervalSec: 1e9, generatedAt: iso(-4 * 3600) }));
   assert.equal(isStale(s, NOW), true);
 });
+
+test('plafond : au plus 20 groupes gardés', () => {
+  const many = Array.from({ length: 500 }, (_, i) => ({ key: `g-${i}`, title: `Groupe ${i}`, layout: 'list' }));
+  const s = parseOpsStatusOk(doc({ groups: many }));
+  assert.equal(s.groups.length, 20);
+});
+
+test('intervalSec : plancher à 60 s, un document ne peut pas rendre le relevé « muet » en permanence', () => {
+  const s = parseOpsStatusOk(doc({ intervalSec: 0.001, generatedAt: iso(-10 * 60) }));
+  assert.equal(s.intervalSec, 60);
+  assert.equal(isStale(parseOpsStatusOk(doc({ intervalSec: 0.001, generatedAt: iso(-60) })), NOW), false);
+});
+
+test('caractères bidirectionnels et de largeur nulle retirés du texte affiché', () => {
+  const s = parseOpsStatusOk(doc({ checks: [check({ _key: 'bidi', target: 'Ser‮veur​', label: 'a⁦b﻿c', value: 'x‎y' })] }));
+  assert.equal(s.checks[0].target, 'Serveur');
+  assert.equal(s.checks[0].label, 'abc');
+  assert.equal(s.checks[0].value, 'xy');
+});
